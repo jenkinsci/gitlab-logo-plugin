@@ -1,21 +1,24 @@
 package org.jenkinsci.plugins.gitlablogo;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
 import hudson.ExtensionList;
-import java.util.LinkedHashSet;
 import java.util.Set;
 import jenkins.model.Jenkins;
 import jenkins.security.csp.AvatarContributor;
 import jenkins.security.csp.Contributor;
 import jenkins.security.csp.CspBuilder;
 import jenkins.security.csp.Directive;
-import org.gitlab4j.api.models.Project;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.accmod.restrictions.suppressions.SuppressRestrictedWarnings;
 
 /**
  * Contributes configured GitLab endpoint and cached project avatar origins to Jenkins CSP {@code img-src}.
+ *
+ * <p>Because Jenkins constructs the {@code Content-Security-Policy} header before {@code column.jelly} runs,
+ * external avatar origins that differ from the configured GitLab endpoint are only allowlisted on subsequent
+ * requests after the project cache is populated.
  */
 @Extension
 @Restricted(NoExternalUse.class)
@@ -29,37 +32,31 @@ public class GitlabLogoCspContributor implements Contributor {
 
     @Override
     public void apply(CspBuilder cspBuilder) {
-        Set<String> allowedOrigins = new LinkedHashSet<>();
-
         if (Jenkins.getInstanceOrNull() != null) {
             for (GitlabLogoProperty.DescriptorImpl descriptor :
                     ExtensionList.lookup(GitlabLogoProperty.DescriptorImpl.class)) {
-                addOrigin(allowedOrigins, descriptor.getEndpointUrl());
+                String endpointOrigin = descriptor.getEndpointOrigin();
+                if (endpointOrigin != null) {
+                    cspBuilder.add(Directive.IMG_SRC, endpointOrigin);
+                }
             }
         }
 
-        for (Project project : GitlabLogoProjectCache.PROJECT_CACHE.values()) {
-            if (project != null) {
-                addOrigin(allowedOrigins, project.getAvatarUrl());
-            }
-        }
-
-        if (!allowedOrigins.isEmpty()) {
-            cspBuilder.add(Directive.IMG_SRC, allowedOrigins.toArray(String[]::new));
+        Set<String> avatarOrigins = GitlabLogoProjectCache.getAvatarOrigins();
+        if (!avatarOrigins.isEmpty()) {
+            cspBuilder.add(Directive.IMG_SRC, avatarOrigins.toArray(String[]::new));
         }
     }
 
-    private static void addOrigin(Set<String> origins, String url) {
+    @CheckForNull
+    static String extractOrigin(@CheckForNull String url) {
         if (url == null) {
-            return;
+            return null;
         }
         String trimmed = url.trim();
         if (trimmed.isEmpty()) {
-            return;
+            return null;
         }
-        String origin = AvatarContributor.extractDomainFromUrl(trimmed);
-        if (origin != null) {
-            origins.add(origin);
-        }
+        return AvatarContributor.extractDomainFromUrl(trimmed);
     }
 }
