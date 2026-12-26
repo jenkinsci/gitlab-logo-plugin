@@ -93,8 +93,9 @@ public class GitlabLogoProperty extends JobProperty<Job<?, ?>> {
 
     @Override
     public synchronized void load() {
+      String previousEndpointUrl = this.endpointUrl;
       super.load();
-      refreshEndpointOrigin();
+      onEndpointUrlUpdated(previousEndpointUrl);
     }
 
     @Override
@@ -121,10 +122,7 @@ public class GitlabLogoProperty extends JobProperty<Job<?, ?>> {
       String previousEndpointUrl = this.endpointUrl;
       privateToken = Secret.fromString(formData.getString("privateToken"));
       endpointUrl  = formData.getString("endpointUrl");
-      refreshEndpointOrigin();
-      if (!normalizeEndpoint(previousEndpointUrl).equals(normalizeEndpoint(endpointUrl))) {
-        GitlabLogoProjectCache.clear();
-      }
+      onEndpointUrlUpdated(previousEndpointUrl);
       // ^Can also use req.bindJSON(this, formData);
       //  (easier when there are many fields; need set* methods for this, like setUseFrench)
       save();
@@ -142,6 +140,13 @@ public class GitlabLogoProperty extends JobProperty<Job<?, ?>> {
     @CheckForNull
     String getEndpointOrigin() {
       return endpointOrigin;
+    }
+
+    private void onEndpointUrlUpdated(String previousEndpointUrl) {
+      refreshEndpointOrigin();
+      if (!normalizeEndpoint(previousEndpointUrl).equals(normalizeEndpoint(endpointUrl))) {
+        GitlabLogoProjectCache.clear();
+      }
     }
 
     private void refreshEndpointOrigin() {

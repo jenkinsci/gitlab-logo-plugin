@@ -13,6 +13,8 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -84,8 +86,28 @@ class GitlabLogoCspContributorTest {
         assertFalse(replacedImgSrc.contains("https://old-cdn.example.net"));
         assertTrue(GitlabLogoProjectCache.getAvatarOrigins().isEmpty());
 
+        // Reloading unchanged configuration from disk preserves cached avatar origins.
+        Project currentProject = new Project();
+        currentProject.setAvatarUrl("https://current-cdn.example.net/uploads/avatar.png");
+        GitlabLogoProjectCache.put("group/current-project", currentProject);
+
         descriptor.load();
         assertTrue(imgSrcTokens().contains("http://gitlab.internal:8443"));
+        assertTrue(imgSrcTokens().contains("https://current-cdn.example.net"));
+
+        // Changing endpointUrl on disk and reloading descriptor configuration invalidates cached project avatars.
+        Path configFile = jenkinsRule.jenkins.getRootDir().toPath().resolve(descriptor.getId() + ".xml");
+        String updatedXml = Files.readString(configFile, StandardCharsets.UTF_8)
+                .replace("http://gitlab.internal:8443", "https://gitlab-reloaded.example.org");
+        Files.writeString(configFile, updatedXml, StandardCharsets.UTF_8);
+
+        descriptor.load();
+
+        List<String> reloadedImgSrc = imgSrcTokens();
+        assertTrue(reloadedImgSrc.contains("https://gitlab-reloaded.example.org"));
+        assertFalse(reloadedImgSrc.contains("http://gitlab.internal:8443"));
+        assertFalse(reloadedImgSrc.contains("https://current-cdn.example.net"));
+        assertTrue(GitlabLogoProjectCache.getAvatarOrigins().isEmpty());
     }
 
     @Test
