@@ -1,5 +1,6 @@
 package org.jenkinsci.plugins.gitlablogo;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.Job;
@@ -65,7 +66,7 @@ public class GitlabLogoProperty extends JobProperty<Job<?, ?>> {
   }
 
   private Project getProject() {
-    return GitlabLogoProjectCache.PROJECT_CACHE.computeIfAbsent(getRepositoryName(), name -> {
+    return GitlabLogoProjectCache.getOrLoad(getRepositoryName(), name -> {
       DescriptorImpl descriptor = getDescriptor();
       GitLabApi gitLabApi = new GitLabApi(descriptor.getEndpointUrl(), descriptor.getPrivateToken().getPlainText());
       ProjectApi projectApi = gitLabApi.getProjectApi();
@@ -82,10 +83,19 @@ public class GitlabLogoProperty extends JobProperty<Job<?, ?>> {
   {
     private Secret privateToken;
     private String endpointUrl;
+    private transient volatile String endpointOrigin;
 
     public DescriptorImpl(){
       super(GitlabLogoProperty.class);
       super.load();
+      refreshEndpointOrigin();
+    }
+
+    @Override
+    public synchronized void load() {
+      String previousEndpointUrl = this.endpointUrl;
+      super.load();
+      onEndpointUrlUpdated(previousEndpointUrl);
     }
 
     @Override
@@ -109,8 +119,10 @@ public class GitlabLogoProperty extends JobProperty<Job<?, ?>> {
     public boolean configure(StaplerRequest2 req, JSONObject formData) throws FormException {
       // To persist global configuration information,
       // set that to properties and call save().
+      String previousEndpointUrl = this.endpointUrl;
       privateToken = Secret.fromString(formData.getString("privateToken"));
       endpointUrl  = formData.getString("endpointUrl");
+      onEndpointUrlUpdated(previousEndpointUrl);
       // ^Can also use req.bindJSON(this, formData);
       //  (easier when there are many fields; need set* methods for this, like setUseFrench)
       save();
@@ -125,8 +137,28 @@ public class GitlabLogoProperty extends JobProperty<Job<?, ?>> {
       return endpointUrl;
     }
 
+    @CheckForNull
+    String getEndpointOrigin() {
+      return endpointOrigin;
+    }
+
+    private void onEndpointUrlUpdated(String previousEndpointUrl) {
+      refreshEndpointOrigin();
+      if (!normalizeEndpoint(previousEndpointUrl).equals(normalizeEndpoint(endpointUrl))) {
+        GitlabLogoProjectCache.clear();
+      }
+    }
+
+    private void refreshEndpointOrigin() {
+      this.endpointOrigin = GitlabLogoCspContributor.extractOrigin(endpointUrl);
+    }
+
+    private static String normalizeEndpoint(String url) {
+      return url == null ? "" : url.trim();
+    }
+
     public void doClearCache(StaplerRequest2 req, StaplerResponse2 rsp){
-      GitlabLogoProjectCache.PROJECT_CACHE.clear();
+      GitlabLogoProjectCache.clear();
     }
   }
 }

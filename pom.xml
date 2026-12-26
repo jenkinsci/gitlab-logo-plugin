@@ -66,6 +66,12 @@
       <artifactId>gitlab-api</artifactId>
       <version>6.3.0-133.v302f2e9feb_85</version>
     </dependency>
+    <dependency>
+      <groupId>org.kohsuke</groupId>
+      <artifactId>access-modifier-suppressions</artifactId>
+      <version>${access-modifier-checker.version}</version>
+      <scope>provided</scope>
+    </dependency>
   </dependencies>
 
   <repositories>
